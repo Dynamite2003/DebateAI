@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>論破 RONPA — AI 辩论场</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="app">
+    <div class="crosshair top-left"></div>
+    <div class="crosshair top-right"></div>
+    <div class="crosshair bottom-left"></div>
+    <div class="crosshair bottom-right"></div>
+
+    <header class="header">
+        <div class="header-inner">
+            <div class="logo">
+                <span class="logo-icon">⚔</span>
+                <div class="logo-text">
+                    <h1>論破<small>RONPA</small></h1>
+                    <p>AI 辩论场 — 选两个 LLM 正面交锋，观众投票决定胜负</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="切换主题">🌙</button>
+                <button class="btn btn-ghost" onclick="toggleHistory()">记录</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="main">
+        <!-- ═══════ CONFIG SECTION ═══════ -->
+        <section class="input-section" id="inputSection">
+            <div class="card">
+                <h2 class="section-title">设定辩题</h2>
+                <input type="text" id="topicInput" class="input-topic" placeholder="输入一个有争议的话题..." maxlength="200">
+                <div class="preset-topics">
+                    <span class="preset-label">快速选择</span>
+                    <div class="preset-tags" id="presetTags"></div>
+                </div>
+
+                <div class="global-api">
+                    <h3 class="llm-title">API 配置</h3>
+                    <div class="global-api-row">
+                        <input type="password" id="globalApiKey" class="llm-input" placeholder="API Key（所有模型共用）">
+                        <input type="text" id="globalBaseUrl" class="llm-input" placeholder="Base URL" value="https://aihubmix.com/v1">
+                        <button class="btn btn-secondary btn-sm" onclick="applyGlobalApi()">应用全部</button>
+                    </div>
+                </div>
+
+                <div class="llm-selector">
+                    <h3 class="llm-title">选择辩手</h3>
+                    <div class="llm-row">
+                        <div class="llm-card proponent-llm">
+                            <div class="llm-card-header"><span class="side-tag pro-tag">正方</span></div>
+                            <select id="proModelSelect" class="llm-select" onchange="onLLMSelect('pro')"><option value="">-- 选择模型 --</option></select>
+                            <input type="password" id="proApiKey" class="llm-input" placeholder="API Key">
+                            <input type="text" id="proBaseUrl" class="llm-input" placeholder="Base URL">
+                        </div>
+                        <div class="llm-vs">
+                            <span class="vs-text">VS</span>
+                            <div class="vs-spark"></div>
+                        </div>
+                        <div class="llm-card opponent-llm">
+                            <div class="llm-card-header"><span class="side-tag opp-tag">反方</span></div>
+                            <select id="oppModelSelect" class="llm-select" onchange="onLLMSelect('opp')"><option value="">-- 选择模型 --</option></select>
+                            <input type="password" id="oppApiKey" class="llm-input" placeholder="API Key">
+                            <input type="text" id="oppBaseUrl" class="llm-input" placeholder="Base URL">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="audience-selector">
+                    <div class="audience-header">
+                        <h3 class="llm-title">观众评委</h3>
+                        <button class="btn btn-secondary btn-sm" onclick="addAudience()">+ 添加</button>
+                    </div>
+                    <div id="audienceList"></div>
+                </div>
+
+                <div class="llm-options">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="enableSearch" checked>
+                        允许辩手搜索互联网
+                    </label>
+                </div>
+
+                <div class="controls">
+                    <div class="rounds-select">
+                        <span class="rounds-label">回合数</span>
+                        <div class="rounds-options">
+                            <button class="round-btn active" data-rounds="2">2 回合</button>
+                            <button class="round-btn" data-rounds="3">3 回合</button>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary btn-large" onclick="startDebate()">
+                        <span class="btn-flash"></span>开始论战
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ═══════ BATTLE ARENA ═══════ -->
+        <section class="arena hidden" id="arenaSection">
+            <div class="arena-topbar">
+                <div class="arena-topbar-row">
+                    <div class="arena-topic" id="currentTopic"></div>
+                    <div class="arena-status">
+                        <span class="status-badge running" id="statusBadge">论战进行中</span>
+                        <button class="btn btn-ghost btn-sm" onclick="newDebate()">✕ 退出</button>
+                    </div>
+                </div>
+                <div class="global-progress" id="globalProgress">
+                    <div class="global-progress-fill" id="progressFill"></div>
+                    <div class="global-progress-label" id="progressLabel">准备中...</div>
+                </div>
+            </div>
+
+            <div class="arena-body">
+                <!-- LEFT: Initial Votes -->
+                <aside class="panel panel-left">
+                    <div class="panel-header">
+                        <h3>初始投票</h3>
+                    </div>
+                    <div class="panel-body">
+                        <div class="vote-gauge" id="initialGauge">
+                            <div class="gauge-labels">
+                                <span class="gauge-pro">正方</span>
+                                <span class="gauge-opp">反方</span>
+                            </div>
+                            <div class="gauge-bar">
+                                <div class="gauge-fill-pro" id="gaugeFillPro" style="width:50%"></div>
+                            </div>
+                            <div class="gauge-score" id="gaugeScore">0 : 0</div>
+                        </div>
+                        <div id="voterCards" class="voter-cards"></div>
+                    </div>
+                </aside>
+
+                <!-- CENTER: Debate (Pro left vs Opp right) -->
+                <div class="panel panel-center" id="panelCenter">
+                    <div class="panel-header center-tabs">
+                        <div class="round-tabs" id="roundTabs"></div>
+                    </div>
+                    <div class="debate-split" id="debateSplit">
+                        <div class="debate-col debate-pro">
+                            <div class="debate-col-header">
+                                <span class="side-tag pro-tag">正方</span>
+                                <span class="debate-model" id="proModelLabel"></span>
+                            </div>
+                            <div class="debate-col-body" id="proMessages"></div>
+                        </div>
+                        <div class="debate-divider"></div>
+                        <div class="debate-col debate-opp">
+                            <div class="debate-col-header">
+                                <span class="side-tag opp-tag">反方</span>
+                                <span class="debate-model" id="oppModelLabel"></span>
+                            </div>
+                            <div class="debate-col-body" id="oppMessages"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RIGHT: Final Votes + Verdict -->
+                <aside class="panel panel-right">
+                    <div class="panel-header">
+                        <h3>最终投票</h3>
+                    </div>
+                    <div class="panel-body">
+                        <div id="voteVerdict" class="vote-verdict">
+                            <div class="verdict-waiting">辩论结束后显示...</div>
+                        </div>
+                        <div class="vote-gauge" id="finalGauge">
+                            <div class="gauge-labels">
+                                <span class="gauge-pro">正方</span>
+                                <span class="gauge-opp">反方</span>
+                            </div>
+                            <div class="gauge-bar">
+                                <div class="gauge-fill-pro" id="finalGaugeFillPro" style="width:50%"></div>
+                            </div>
+                            <div class="gauge-score" id="finalGaugeScore">0 : 0</div>
+                        </div>
+                        <div id="finalVoteCards" class="final-vote-cards"></div>
+                    </div>
+                </aside>
+            </div>
+
+            <!-- Summary: full-width below debate -->
+            <div class="arena-summary hidden" id="arenaSummary">
+                <div class="arena-summary-header">
+                    <h3>终局审判</h3>
+                    <div class="panel-actions">
+                        <button class="btn btn-secondary btn-sm" onclick="copyReport()">复制</button>
+                        <button class="btn btn-secondary btn-sm" onclick="downloadReport()">下载</button>
+                    </div>
+                </div>
+                <div class="arena-summary-body" id="resultMessages"></div>
+            </div>
+        </section>
+    </main>
+
+    <div class="sidebar-overlay hidden" id="sidebarOverlay" onclick="toggleHistory()"></div>
+    <aside class="sidebar hidden" id="sidebar">
+        <div class="sidebar-header"><h3>历史记录</h3><button class="btn btn-ghost btn-sm" onclick="toggleHistory()">✕</button></div>
+        <div class="sidebar-content" id="historyList"></div>
+    </aside>
+    <div class="loading-overlay hidden" id="loadingOverlay">
+        <div class="loading-content"><div class="spinner"></div><p>正在准备论战...</p></div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="/js/app.js"></script>
+</body>
+</html>
